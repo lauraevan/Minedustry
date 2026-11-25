@@ -17,6 +17,20 @@
 <body>
 <div id="app"><canvas id="game" tabindex="0"></canvas></div>
 <div id="boot"><div><div id="label">Loading Mindustry assets…</div><div id="bar"><div id="fill"></div></div><div id="fatal"></div></div></div>
+<script>
+// Called by the game (WebApplication) when initialization or a frame throws.
+window.__mindustryFatal=function(title,text){
+  window.__mindustryFailed=true;
+  let boot=document.getElementById('boot');
+  if(!boot){
+    boot=document.createElement('div'); boot.id='boot';
+    boot.innerHTML='<div><div id="label"></div><div id="fatal"></div></div>';
+    document.body.appendChild(boot);
+  }
+  document.getElementById('label').textContent=title;
+  document.getElementById('fatal').textContent=text+'\n\n(See the browser console for the full stack trace.)';
+};
+</script>
 <script src="mindustry.js"></script>
 <script>
 (async()=>{
@@ -35,7 +49,7 @@
     window.__mindustryAssets=assets; window.__mindustryAssetManifest=manifest;
     fill.style.width='100%'; label.textContent='Starting Mindustry…';
     mindustryMain();
-    boot.remove(); document.getElementById('game').focus();
+    if(!window.__mindustryFailed){ boot.remove(); document.getElementById('game').focus(); }
   }catch(err){
     label.textContent='Mindustry failed to boot'; fatal.textContent=String(err && err.stack || err); console.error(err);
   }

@@ -87,7 +87,7 @@ public final class WebInput extends Input{
     }
 
     @JSBody(params={"title","message","text","maxLength","numeric","accepted","canceled"},script=""+
-        "try{var label=title||'';if(message){if(label)label+='\n\n';label+=message;}var value=window.prompt(label,text||'');if(value===null){canceled();return;}if(maxLength>=0&&value.length>maxLength)value=value.substring(0,maxLength);if(numeric&&value&&!/^-?(?:\\d+\\.?\\d*|\\.\\d+)$/.test(value)){value=value.replace(/[^0-9+\\-.]/g,'');}accepted(value);}catch(e){canceled();}")
+        "try{var label=title||'';if(message){if(label)label+='\\n\\n';label+=message;}var value=window.prompt(label,text||'');if(value===null){canceled();return;}if(maxLength>=0&&value.length>maxLength)value=value.substring(0,maxLength);if(numeric&&value&&!/^-?(?:\\d+\\.?\\d*|\\.\\d+)$/.test(value)){value=value.replace(/[^0-9+\\-.]/g,'');}accepted(value);}catch(e){canceled();}")
     private static native void browserPrompt(String title,String message,String text,int maxLength,boolean numeric,TextCb accepted,VoidCb canceled);
 
     @JSBody(params={"canvas","down","move","up","wheel","keydown","keyup","typed","blur"},script=""+

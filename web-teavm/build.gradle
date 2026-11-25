@@ -10,6 +10,9 @@ dependencies{
     implementation teavm.libs.jsoApis
     // Compiler extension types used by the reflection/substitution policies.
     implementation "org.teavm:teavm-extension-spi:0.15.0"
+    // ArcJniStubPlugin (a ClassHolderTransformer) uses the TeaVM core plugin API; the compiler
+    // provides it at build time, so it is never part of the program.
+    compileOnly "org.teavm:teavm-core:0.15.0"
     // @Autoregistered is compile-time SPI generation, not runtime magic.
     annotationProcessor "org.teavm:teavm-extension-annotation-processor:0.15.0"
 }
@@ -50,7 +53,20 @@ tasks.register("stageWebAssets", Sync){
         exclude("music/**", "sounds/**")
     }
     from(bakedFontsDir){ into("webfonts") }
+    // Arc extensions ship classpath resources (e.g. fx's vfxshaders/*.vert|frag for bloom and
+    // blur) that desktop builds read from the jar root; stage them at the pack root too.
+    // Mindustry's core/assets comes first and wins on any path clash.
+    arcExtensionAssetDirs().each{ dir -> from(dir) }
+    duplicatesStrategy = DuplicatesStrategy.EXCLUDE
     into(stagedAssetsDir)
+}
+
+def arcExtensionAssetDirs(){
+    def extensions = file("${rootDir}/../Arc/extensions")
+    return (extensions.listFiles() ?: [] as File[])
+        .collect{ new File(it, "assets") }
+        .findAll{ it.isDirectory() }
+        .sort{ it.path }
 }
 
 tasks.register("verifyPackedGameAssets"){
@@ -63,7 +79,8 @@ tasks.register("verifyPackedGameAssets"){
             "version.properties",
             "locales",
             "basepartnames",
-            "icons/icons.properties"
+            "icons/icons.properties",
+            "vfxshaders/screenspace.vert"
         ]
         required.each{ rel ->
             def file = new File(stagedAssetsDir, rel)
@@ -102,14 +119,16 @@ teavm{
         debugInformation = false
         fastGlobalAnalysis = true
         outOfProcess = true
-        processMemory = 28672
+        processMemory = 13312
     }
     js{
         targetFileName = "mindustry.js"
         entryPointName = "mindustryMain"
         moduleType = org.teavm.gradle.api.JSModuleType.NONE
         sourceMap = false
-        obfuscated = true
+        // -PwebDebug=true keeps Java class/method names in mindustry.js so browser stack
+        // traces are readable while chasing runtime issues (larger output, same behaviour).
+        obfuscated = !project.hasProperty("webDebug")
         // Not strict: the full game reaches a few browser-unsupported JRE members
         // (java.util.concurrent.ExecutorService, Class.isAnonymousClass) on code paths that
         // a vanilla first boot does not execute — map-preview generation only runs when

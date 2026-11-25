@@ -5,6 +5,8 @@ import arc.Application.ApplicationType;
 import arc.audio.Audio;
 import arc.struct.Seq;
 import arc.util.Log;
+import org.teavm.interop.Async;
+import org.teavm.interop.AsyncCallback;
 import org.teavm.jso.*;
 import org.teavm.jso.dom.html.HTMLCanvasElement;
 
@@ -47,15 +49,24 @@ public final class WebApplication implements Application{
             lastWidth = graphics.getWidth(); lastHeight = graphics.getHeight();
             listener.init();
             listener.resize(lastWidth, lastHeight);
-            requestFrame(this::frame);
         }catch(Throwable t){
             Log.err("[TeaVM] Mindustry initialization failed", t);
+            showFatal("Mindustry initialization failed", t);
             throw t instanceof RuntimeException ? (RuntimeException)t : new RuntimeException(t);
+        }
+        // The game loop runs on this TeaVM (green) thread and suspends between frames instead of
+        // being re-entered from raw requestAnimationFrame callbacks. Code inside a frame can then
+        // use Thread.yield/sleep and monitors exactly as on the JVM (Arc's AssetManager yields
+        // while time-slicing asset loads); from a plain JS callback those would be fatal
+        // "suspension point reached from non-threading context" errors.
+        while(!exiting){
+            double timestamp = waitForAnimationFrame();
+            if(exiting) break;
+            frame(timestamp);
         }
     }
 
     private void frame(double timestamp){
-        if(exiting) return;
         try{
             graphics.update(timestamp);
             int width=graphics.getWidth(), height=graphics.getHeight();
@@ -71,9 +82,25 @@ public final class WebApplication implements Application{
             input.postUpdate();
         }catch(Throwable t){
             Log.err("[TeaVM] frame failed", t);
-            throw t instanceof RuntimeException ? (RuntimeException)t : new RuntimeException(t);
+            showFatal("Mindustry crashed", t);
+            exiting = true;
         }
-        requestFrame(this::frame);
+    }
+
+    @Async
+    private static native double waitForAnimationFrame();
+
+    private static void waitForAnimationFrame(AsyncCallback<Double> callback){
+        requestFrame(time -> callback.complete(time));
+    }
+
+    private static void showFatal(String title, Throwable t){
+        StringBuilder text = new StringBuilder();
+        for(Throwable c = t; c != null; c = c.getCause() == c ? null : c.getCause()){
+            if(text.length() > 0) text.append("\nCaused by: ");
+            text.append(c);
+        }
+        reportFatal(title, text.toString());
     }
 
     @Override public Seq<ApplicationListener> getListeners(){ return listeners; }
@@ -91,6 +118,8 @@ public final class WebApplication implements Application{
     private static native boolean mobileBrowser();
     @JSBody(script="return document.getElementById('game');")
     private static native HTMLCanvasElement canvas();
+    @JSBody(params={"title","text"}, script="if(window.__mindustryFatal) window.__mindustryFatal(title, text);")
+    private static native void reportFatal(String title, String text);
     @JSBody(params="cb", script="requestAnimationFrame(cb);")
     private static native void requestFrame(FrameCallback cb);
     @JSBody(script="try{return localStorage.getItem('mindustry:clipboard')||'';}catch(e){return '';}")

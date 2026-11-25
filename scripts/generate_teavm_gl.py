@@ -74,21 +74,50 @@ def replace_method(source, signature_fragment, new_body):
         j+=1
     raise SystemExit(f"unclosed method: {signature_fragment}")
 
+# A null data/pixels buffer is legal GL ("allocate storage only", used by FrameBuffer
+# textures and empty VBOs), but TeaVM's java.nio.Buffer overloads reject null, so route
+# null to the size-only / ArrayBufferView overloads explicitly.
+NULL_VIEW = "(org.teavm.jso.typedarrays.ArrayBufferView)null"
 text = replace_method(text,
     "public void glBufferData(int target, int size, Buffer data, int usage)",
-    "        gl.bufferData(target, data, usage);")
+    "        if(data == null) gl.bufferData(target, size, usage);\n"
+    "        else gl.bufferData(target, data, usage);")
 text = replace_method(text,
     "public void glBufferSubData(int target, int offset, int size, Buffer data)",
-    "        gl.bufferSubData(target, offset, data);")
+    "        if(data != null) gl.bufferSubData(target, offset, data);")
 text = replace_method(text,
     "public void glReadPixels(int x, int y, int width, int height, int format, int type, Buffer pixels)",
     "        gl.readPixels(x, y, width, height, format, type, Uint8Array.fromJavaBuffer(pixels));")
 text = replace_method(text,
     "public void glTexImage2D(int target, int level, int internalformat, int width, int height, int border, int format, int type,",
-    "        gl.texImage2D(target, level, internalformat, width, height, border, format, type, pixels);")
+    "        if(pixels == null) gl.texImage2D(target, level, internalformat, width, height, border, format, type, " + NULL_VIEW + ");\n"
+    "        else gl.texImage2D(target, level, internalformat, width, height, border, format, type, pixelView(type, pixels));")
 text = replace_method(text,
     "public void glTexSubImage2D(int target, int level, int xoffset, int yoffset, int width, int height, int format, int type,",
-    "        gl.texSubImage2D(target, level, xoffset, yoffset, width, height, format, type, pixels);")
+    "        if(pixels != null) gl.texSubImage2D(target, level, xoffset, yoffset, width, height, format, type, pixelView(type, pixels));")
+
+# WebGL requires the typed-array kind to match the pixel type (Uint8Array for UNSIGNED_BYTE,
+# Uint16Array for the packed UNSIGNED_SHORT_* formats). TeaVM's Buffer overloads would hand a
+# ByteBuffer over as an Int8Array, which WebGL rejects with INVALID_OPERATION.
+TYPED = "org.teavm.jso.typedarrays."
+pixel_view = (
+    "    private static " + TYPED + "ArrayBufferView pixelView(int type, Buffer pixels){\n"
+    "        switch(type){\n"
+    "            case GL20.GL_UNSIGNED_SHORT_5_6_5:\n"
+    "            case GL20.GL_UNSIGNED_SHORT_4_4_4_4:\n"
+    "            case GL20.GL_UNSIGNED_SHORT_5_5_5_1:\n"
+    "                return " + TYPED + "Uint16Array.fromJavaBuffer(pixels);\n"
+    "            case GL20.GL_FLOAT:\n"
+    "                return " + TYPED + "Float32Array.fromJavaBuffer(pixels);\n"
+    "            default:\n"
+    "                return Uint8Array.fromJavaBuffer(pixels);\n"
+    "        }\n"
+    "    }\n\n"
+)
+anchor = "    @Override\n    public void glTexImage2D("
+if anchor not in text:
+    raise SystemExit("glTexImage2D anchor missing")
+text = text.replace(anchor, pixel_view + anchor, 1)
 
 # Replace the historical JS-native IntMap class at the end.
 marker = "    static final class HandleTable<T extends JavaScriptObject>"
@@ -117,7 +146,8 @@ for forbidden in [
     "Uint8ArrayNative", "Float32Array", "Int16Array",
     "ArrayBufferView", "TypedArrays.", "GWT.isProdMode", "getParameterv"
 ]:
-    if forbidden in text:
+    # Explicitly qualified TeaVM typed-array types are intentional; only bare GWT ones are leftovers.
+    if forbidden in re.sub(r"org\.teavm\.jso\.typedarrays\.\w+", "", text):
         raise SystemExit(f"unhandled GWT-only token remains: {forbidden}")
 
 out.parent.mkdir(parents=True, exist_ok=True)

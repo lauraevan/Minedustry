@@ -9,6 +9,7 @@ public final class MindustrySubstitutionPolicy extends SimpleSubstitutionPolicy{
     @Override public void contribute(SubstitutionSink sink){
         replace(sink, "arc.util.ArcNativesLoader", "arc.util");
         replace(sink, "arc.util.OS", "arc.util");
+        replace(sink, "arc.util.Buffers", "arc.util");
         replace(sink, "arc.audio.Soloud", "arc.audio");
         replace(sink, "arc.audio.Music", "arc.audio");
         replace(sink, "mindustry.ui.Fonts", "mindustry.ui");

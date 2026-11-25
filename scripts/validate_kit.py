@@ -44,12 +44,13 @@ subs = re.findall(r'replace\(sink, "([^"]+)"', policy)
 expected_subs = {
     "arc.util.ArcNativesLoader",
     "arc.util.OS",
+    "arc.util.Buffers",
     "arc.audio.Soloud",
     "arc.audio.Music",
     "mindustry.ui.Fonts",
     "mindustry.mod.Scripts",
 }
-check("TeaVM substitution set", set(subs) == expected_subs and len(subs) == 6,
+check("TeaVM substitution set", set(subs) == expected_subs and len(subs) == 7,
       f"{len(subs)} browser boundaries")
 check("Real DataPatcher retained",
       "mindustry.mod.DataPatcher" not in policy
@@ -58,14 +59,25 @@ check("Real DataPatcher retained",
 check("TeaVM substitution installer agrees", "DataPatcher.java" not in read("scripts/install_teavm_substitutions.py"))
 
 reflection = read("web-teavm/src/main/java/mindustry/web/teavm/compiler/MindustryReflectionPolicy.java")
-check("Arc reflective fields", 'inPackageSafe("arc")' in reflection and '.reflectableFields(field -> true)' in reflection)
-check("Mindustry reflective fields", 'inPackageSafe("mindustry")' in reflection and reflection.count('.reflectableFields(field -> true)') >= 2)
-check("Reflective constructors", reflection.count('.reflectableMethods(method -> method.isConstructor())') >= 2)
+# Field reflection is scoped: value-typed fields everywhere, object-typed fields only in the
+# Json-serialized packages. Marking every field reflectable made TeaVM's Field.set type-flow
+# analysis explode (fields x types) and was the real cause of the ~24 GB compile.
+check("Arc + Mindustry reflective fields", '"arc."' in reflection and '"mindustry."' in reflection
+      and 'reflectableFields(MindustryReflectionPolicy::reflectableField)' in reflection)
+check("Scoped object-field reflection", '"mindustry.game."' in reflection and 'isValueType(' in reflection
+      and 'reflectableFields(field -> true)' not in reflection)
+check("Reflective constructors", '.reflectableMethods(method -> method.isConstructor())' in reflection)
 # Null-safe predicate: TeaVM hands the policy a null IntrospectClass for unresolvable
 # class names, so selectPackage()/inPackage() (which dereference cls.name()) must not be
-# used. And the broad .foundByName() force-retention is intentionally removed to fit the
-# whole-program compile in memory.
-check("Null-safe reflection predicate", 'cls == null' in reflection and 'selectClasses(inPackageSafe(' in reflection)
+# used. And the broad .foundByName() force-retention is intentionally removed.
+check("Null-safe reflection predicate", 'cls == null' in reflection and 'selectPackage(' not in reflection)
+classlib = ROOT / "web-teavm/src/main/java/org/teavm/classlib/java/util/concurrent"
+check("java.util.concurrent emulation present", all((classlib / f"T{n}.java").is_file() for n in
+      ("ExecutorService", "AbstractExecutorService", "Future", "FutureTask", "ThreadPoolExecutor",
+       "Executors", "ForkJoinPool", "ForkJoinTask", "RecursiveAction", "LinkedBlockingQueue", "SynchronousQueue")))
+check("JNI stub plugin registered", "mindustry.web.teavm.compiler.ArcJniStubPlugin" in
+      read("web-teavm/src/main/resources/META-INF/services/org.teavm.vm.spi.TeaVMPlugin"))
+check("Bootstrap applies JRE-gap patches", "patch_web_jre.py" in read("bootstrap.sh"))
 check("No blanket class-by-name retention", '.foundByName()' not in reflection)
 
 html = read("web-teavm/webapp/index.html")

@@ -51,6 +51,7 @@ python3 "$KIT_DIR/scripts/check_gl_surface.py" \
 
 echo "[8/10] Applying deterministic current-Mindustry browser compatibility patch..."
 python3 "$KIT_DIR/scripts/patch_mindustry.py" "$WORK/Mindustry"
+python3 "$KIT_DIR/scripts/patch_web_jre.py" "$WORK/Arc" "$WORK/Mindustry"
 
 echo "[9/10] Auditing source/runtime boundaries..."
 python3 "$KIT_DIR/scripts/audit.py" "$WORK/Mindustry" "$WORK/Arc" --write-report "$WORK/Mindustry/WEB_PORT_REPORT.md"

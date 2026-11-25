@@ -4,7 +4,7 @@ on:
   workflow_dispatch:
     inputs:
       runner:
-        description: "Runner label (use a >=32 GB runner if you have one; ubuntu-latest works via swap but is slow)"
+        description: "Runner label (the compile fits a standard 16 GB ubuntu-latest runner)"
         default: "ubuntu-latest"
   push:
     paths:
@@ -27,9 +27,8 @@ concurrency:
 jobs:
   build:
     runs-on: ${{ github.event.inputs.runner || 'ubuntu-latest' }}
-    # Swap-backed GC is slow; on a 16 GB runner the full compile can take a long time.
-    # On a >=32 GB runner it finishes in a fraction of this.
-    timeout-minutes: 330
+    # Clone + core build + sprite packing + a ~4 minute TeaVM compile.
+    timeout-minutes: 120
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-java@v4
@@ -37,23 +36,18 @@ jobs:
           distribution: temurin
           java-version: "17"
 
-      - name: Add swap so the TeaVM compile has enough virtual memory
+      - name: Add a little swap headroom for the TeaVM compile
         run: |
-          # The whole-game codegen needs ~20-28 GB of heap. On a 16 GB runner that only
-          # fits with swap as overflow (the JVM's cold pages page out instead of OOM).
-          # NOTE: the runner already has an active /swapfile, and the OS disk (/) is small,
-          # so add a SEPARATE large swapfile on /mnt (the ~70 GB scratch disk) instead of
-          # touching the existing one.
-          df -h / /mnt || true
+          # The whole-game TeaVM compile peaks around 11-13 GB of heap (processMemory = 13312)
+          # now that field reflection is scoped; a standard 16 GB runner fits it. A small
+          # extra swapfile only absorbs Gradle-daemon + OS overhead at the peak.
           SWAP=/mnt/teavm-swapfile
           sudo swapoff "$SWAP" 2>/dev/null || true
           sudo rm -f "$SWAP"
-          sudo dd if=/dev/zero of="$SWAP" bs=1M count=40960 status=progress
+          sudo fallocate -l 8G "$SWAP" || sudo dd if=/dev/zero of="$SWAP" bs=1M count=8192
           sudo chmod 600 "$SWAP"
           sudo mkswap "$SWAP"
           sudo swapon "$SWAP"
-          sudo sysctl vm.swappiness=10
-          swapon --show
           free -h
 
       - name: Static validation
