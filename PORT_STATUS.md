@@ -36,23 +36,30 @@
 - [x] TeaVM writable VFS uses versioned Base64 storage with legacy hex readback.
 - [x] Muted first milestone omits raw audio payloads from the monolithic boot pack and skips audio-path probes while `Audio(false)` is active.
 
-## Not yet truthfully proven in this ChatGPT environment
+## Verified in headless Chromium (November 2026)
 
-The local execution environment available during construction has no outbound DNS, so it cannot clone Maven/GitHub dependencies and run the actual Gradle/TeaVM compiler. GitHub access here is read-only through a connector. Therefore **zero-error TeaVM compilation and browser runtime acceptance have not been observed yet**.
+Observed against a real `web-teavm:distWeb` build served over HTTP, in Chromium with
+SwiftShader WebGL:
 
-## Acceptance gates for “real current Mindustry is playable in-browser”
+- [x] `web-teavm:distWeb` compiles with zero TeaVM errors (also on the stock `ubuntu-latest` CI runner, ~6 min end to end).
+- [x] All content loads ("Total time to load: ~17 s") and the real Mindustry title screen renders with the animated menu background.
+- [x] Mouse and keyboard input drive the UI (Play submenu, Custom Game, map dialog, pause menu).
+- [x] A real built-in map (Maze, Survival) launches: HUD, minimap, fog of war, tutorial hints, wave countdown.
+- [x] WASD movement of the player ship.
+- [x] Building: a mechanical drill placed on copper ore is constructed by the ship (core copper 200 -> 188) and mines copper.
+- [x] Waves: calling the next wave spawns an enemy that pathfinds through the maze toward the core.
+- [x] Save -> page reload -> Load Game restores the match (saves live in the localStorage VFS).
+- [x] Map editor opens a built-in map with the full tool and block palettes.
+- [x] HTTP works (community server list fetched).
 
-- [ ] `web-teavm:distWeb` reaches zero compiler errors.
-- [ ] Generated host page reaches real Mindustry title screen.
-- [ ] Sandbox/campaign map launches.
-- [ ] Mouse + keyboard movement, building, mining and combat work.
-- [ ] Touch controls work on iPad/iPhone.
-- [ ] Save -> reload works.
-- [ ] Editor opens, edits and imports/exports maps.
-- [ ] 30-minute map soak test shows no runaway memory growth.
-- [ ] Chromium passes.
-- [ ] Safari/iPadOS passes.
-- [ ] Firefox passes.
-- [ ] WebAudio implementation passes pause/resume/background-tab tests.
-- [ ] Optional WebSocket relay passes multiplayer protocol tests.
-- [ ] GPL source/credits are present beside any deployed build.
+## Acceptance gates still open
+
+- [ ] Frame rate on real GPUs. Headless SwiftShader (CPU rendering, 4 cores) gives ~12 fps on the menu and ~7 fps in game, which says little about real hardware; measure on a desktop/phone browser.
+- [ ] Full combat check: an enemy actually reaching and fighting turrets/core.
+- [ ] Touch controls on iPad/iPhone; Safari and Firefox.
+- [ ] Editor edit -> save -> play round trip; map import/export through the browser file chooser.
+- [ ] 30-minute soak test for memory growth.
+- [ ] Audio (WebAudio); currently muted by design.
+- [ ] Multiplayer (would need a WebSocket relay; raw TCP/UDP is impossible in browsers).
+- [ ] GPL source/credits beside any deployed build.
+- [ ] Mods (JS/JAR mod execution is disabled in the browser build).

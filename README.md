@@ -49,11 +49,10 @@ In a sandboxed/CI network where `jitpack.io` is blocked (Gradle reports HTTP 403
 `com.github.Anuken:rhino`), first run `scripts/build_local_deps.sh ./work` to build that
 dependency from GitHub source into your local Maven repo, then run `bootstrap.sh`.
 
-**Build machine RAM:** the TeaVM whole-program compile of the full game peaks at ~15 GB
-of live heap. Use a machine with **~24 GB RAM** and give the compile ~20 GB (the kit sets
-TeaVM `processMemory = 20480`). Standard 7 GB CI runners are too small. See
-`PROGRESS_REPORT.md` for the full list of verified build stages, all the fixes applied,
-and the measured memory profile.
+**Build machine RAM:** the TeaVM whole-program compile takes ~4 minutes and peaks around
+11-13 GB of heap (the kit sets `processMemory = 13312`). A standard 16 GB machine or the
+default `ubuntu-latest` GitHub runner is enough. Add `-PwebDebug=true` to the Gradle call
+for an unobfuscated `mindustry.js` with readable stack traces. See `PROGRESS_REPORT.md`.
 
 If the compile gate succeeds, output is:
 

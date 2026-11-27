@@ -89,63 +89,43 @@ from GitHub and publishes it to `~/.m2` (which `build.gradle` already checks fir
 `mavenLocal()`), unblocking `:core`. In a normal network with jitpack access this is
 unnecessary — the standard bootstrap resolves it directly.
 
-## The current frontier: a hard memory ceiling (no code errors left)
+## The "memory ceiling" was a reflection blow-up (resolved)
 
-With the fixes above, `:web-teavm:generateJavaScript` runs the **entire** whole-program
-translation of the full current Mindustry — dependency analysis, optimization and code
-generation — with **no compiler errors**. The single remaining blocker is memory: the
-final codegen holds the whole reachable game in memory and its peak live heap is
-**~15 GB**, which does not fit this build environment.
+The earlier conclusion that the compile inherently needs ~24-28 GB was wrong. Heap
+histograms of the running compiler showed 400M+ `HashMap$Node`s created inside
+`DependencyAnalyzer.processDependencies`, with the main thread in
+`ReflectionDependencyListener.handleFieldSet`. Because the reflection policy made *every*
+field of every `arc.*`/`mindustry.*` class reflectable, each reflective `Field.set(obj,
+value)` site (Arc Json, DataPatcher) connected every type that can reach `value` to every
+field: a fields x types product.
 
-The whole-program live set is dominated by *reachable* game code, not by anything the
-kit adds: `WebLauncher → Vars.init → content.load()` reaches Mindustry's hundreds of
-block/unit/item classes through their static initializers, so TeaVM compiles all of
-them in one pass. No reflection/optimization tweak removes that — it is inherent to
-compiling the whole game at once.
+`MindustryReflectionPolicy` now keeps value-typed fields (primitives, primitive arrays,
+String, boxed, enums) reflectable everywhere, and object-typed fields only in the
+Json-serialized packages (`mindustry.game/io/maps/net` plus a few stack/entry types). The
+dependency analysis then finishes in ~2 minutes and the whole compile in ~4 minutes inside
+13 GB.
 
-Everything cheaper than raw heap was applied to shrink the peak (all committed):
-`fastGlobalAnalysis=true`, `debugInformation=false`, `sourceMap=false`,
-`obfuscated=true`, `optimization=BALANCED` (a smaller program → smaller codegen
-structure), the narrowed reflection policy, and `-XX:+UseSerialGC` (lowest GC overhead).
-Even with all of these the codegen still pegs at ~15 GB and thrashes (>80 % time in GC)
-once the heap is smaller than the live set.
+## From "compiles" to "playable" (November 2026)
 
-Measured on this 16 GB host (usable heap ceiling ~13–14 GB after JVM/OS overhead):
+Compile-time gaps (TeaVM 0.15 class library):
+- `java.util.concurrent` executors/futures/ForkJoin/`LinkedBlockingQueue`/`SynchronousQueue`,
+  `java.text.StringCharacterIterator` and SHA-256 `java.security.MessageDigest` are emulated
+  single-threaded under `web-teavm/src/main/java/org/teavm/classlib/` (TeaVM resolves
+  `java.x.Y` to `org.teavm.classlib.java.x.TY`). Tasks run synchronously; futures are done.
+- `scripts/patch_web_jre.py` handles single members TeaVM lacks: `Class.isAnonymousClass`
+  (-> `arc.util.WebCompat`), `Class.getResource`, `Thread.sleep(long,int)`, `sun.misc.Unsafe`.
+- `arc.util.Buffers` gets a pure-Java substitution; remaining Arc JNI `native`s are given
+  throwing bodies at compile time by `ArcJniStubPlugin` (a TeaVM `ClassHolderTransformer`),
+  since the browser always takes Arc's pure-Java paths.
 
-| Heap | GC | outcome |
-|------|----|---------|
-| 8 GB | default | OOM early in analysis |
-| 13 GB | default | RSS 13.9 GB → OOM-killed |
-| 11 GB | SerialGC | thrash at ceiling |
-| 12 GB | SerialGC | thrash, pegged at cap |
-| 13 GB | SerialGC | ran 16 min into codegen, then `OutOfMemoryError` |
-| 13.8 GB | SerialGC | reached final codegen, thrashed (FGCT 900 s+) |
-| 13.8 GB | SerialGC + BALANCED | healthiest, still pegs ~14.75 GB and thrashes |
+Runtime fixes found by booting in Chromium:
+- GL bridge: `null` pixel/data buffers (FrameBuffer textures) and `Uint8Array`/`Uint16Array`
+  views for texture uploads (WebGL rejects TeaVM's default `Int8Array`).
+- `Mesh` uses VBOs on WebGL (WebGL has no client-side vertex arrays).
+- Arc extension classpath assets (`fx` vfxshaders) are staged into the asset pack.
+- `Version` reads `version.properties` through `Core.files` on web.
+- The game loop runs on a TeaVM green thread that `@Async`-waits for
+  `requestAnimationFrame`, so `Thread.yield` (Arc `AssetManager`) and friends work.
+- Fatal errors are shown on the page, not only in the console.
 
-### What it needs
-
-A build machine with **~24 GB RAM**, running the compile with roughly `-Xmx20g` (or
-out-of-process `processMemory = 20480`, as now configured in `web-teavm/build.gradle`).
-Note that **standard GitHub Actions runners (7 GB) are far too small** — the included CI
-must use a large-memory runner, or run on a dedicated box. This memory profile is a real
-property of compiling the entire current Mindustry to JavaScript in one TeaVM pass, and
-is a large part of why no official current-Mindustry browser build exists.
-
-### After the compile fits
-
-Producing `web-teavm/build/dist/` is the *compile* gate, not the *playable* gate. A
-successful build still has to be served over HTTP and taken through the runtime
-acceptance gates in `PORT_STATUS.md` (title screen, a real map, movement/building/
-mining/combat, save/reload, editor). Those cannot be observed in this environment (no
-browser), and a first run will surface the expected next tier of issues (threads,
-unsupported JRE APIs, missing native behaviors) that only appear at runtime.
-
-### Suggested next steps
-
-1. Run `generateJavaScript` with TeaVM debug logging to name the `null` class in the
-   reflection scan; exclude or fix it.
-2. If broad field reflection is the trigger, replace the two package-wide
-   `reflectableFields(field -> true)` selectors with the specific packages/classes that
-   need reflection, and validate serialization/content parsing at runtime.
-3. Iterate `generateJavaScript` to zero errors, then serve `web-teavm/build/dist/` over
-   HTTP and begin the runtime acceptance gates in `PORT_STATUS.md`.
+See `PORT_STATUS.md` for the verified gameplay gates and what is still open.
